@@ -307,7 +307,7 @@ EOF
           ;;
       esac
     else
-      echo -e "${COLOR_YELLOW}No OpenAI API key found. Please supply a branch name.${COLOR_RESET}"
+      echo -e "${COLOR_YELLOW}Unable to auto-generate branch name. Please supply a branch name.${COLOR_RESET}"
       local raw
       raw="$(_gp_prompt "New branch name (e.g. feat/login, fix/crash, chore/deps)" "")"
       raw="$(_gp_slugify_branch "$raw")"
@@ -396,7 +396,7 @@ EOF
               ;;
           esac
         else
-          echo -e "${COLOR_YELLOW}No OpenAI API key found. Please supply a branch name.${COLOR_RESET}"
+          echo -e "${COLOR_YELLOW}Unable to auto-generate branch name. Please supply a branch name.${COLOR_RESET}"
           local raw
           raw="$(_gp_prompt "New branch name (e.g. feat/login, fix/crash, chore/deps)" "")"
           raw="$(_gp_slugify_branch "$raw")"
