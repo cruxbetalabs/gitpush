@@ -1,8 +1,28 @@
 gitpush() {
   set -euo pipefail
 
+  # ---------- colors ----------
+  local COLOR_RESET="\033[0m"
+  local COLOR_BLUE="\033[34m"
+  local COLOR_GREEN="\033[32m"
+  local COLOR_YELLOW="\033[33m"
+  local COLOR_RED="\033[31m"
+  local COLOR_CYAN="\033[36m"
+  local COLOR_MAGENTA="\033[35m"
+  local COLOR_GRAY="\033[90m"
+  local COLOR_BOLD="\033[1m"
+
   # ---------- helpers ----------
   _gp_is_git_repo() { git rev-parse --is-inside-work-tree >/dev/null 2>&1; }
+
+  _gp_run_git() {
+    # Run git command and colorize output
+    echo -e "${COLOR_GRAY}\$ git $*${COLOR_RESET}"
+    git "$@" 2>&1 | while IFS= read -r line; do
+      echo -e "${COLOR_CYAN}${line}${COLOR_RESET}"
+    done
+    return "${PIPESTATUS[0]}"
+  }
 
   _gp_default_branch() {
     # Try to detect default branch name (main/master) from origin if possible.
@@ -85,13 +105,9 @@ gitpush() {
     local spaces_left=$(printf '%*s' "$left_pad" '')
     local spaces_right=$(printf '%*s' "$right_pad" '')
     
-    # Blue color for text
-    local blue="\033[34m"
-    local reset="\033[0m"
-    
-    echo "+${dashes}+"
-    echo -e "|${spaces_left}${blue}${text}${reset}${spaces_right}|"
-    echo "+${dashes}+"
+    echo -e "${COLOR_BOLD}+${dashes}+${COLOR_RESET}"
+    echo -e "${COLOR_BOLD}|${spaces_left}${COLOR_BLUE}${text}${COLOR_RESET}${COLOR_BOLD}${spaces_right}|${COLOR_RESET}"
+    echo -e "${COLOR_BOLD}+${dashes}+${COLOR_RESET}"
   }
 
   _gp_generate_branch_name() {
@@ -222,12 +238,17 @@ EOF
   }
 
   # ---------- start ----------
-  _gp_is_git_repo || { echo "Not inside a git repo."; return 1; }
+  if ! command -v git >/dev/null 2>&1; then
+    echo -e "${COLOR_RED}Error: git is not installed. Please install git first.${COLOR_RESET}"
+    return 1
+  fi
+
+  _gp_is_git_repo || { echo -e "${COLOR_RED}Error: Not inside a git repo.${COLOR_RESET}"; return 1; }
 
   _gp_print_header
 
   if ! _gp_has_any_changes; then
-    echo "No changes detected (working tree clean). Nothing to do."
+    echo -e "${COLOR_GREEN}No changes detected (working tree clean). Nothing to do.${COLOR_RESET}"
     return 0
   fi
 
@@ -235,14 +256,14 @@ EOF
   branch="$(_gp_current_branch)"
   default_branch="$(_gp_default_branch)"
 
-  echo "Repo: $(basename "$(git rev-parse --show-toplevel)")"
-  echo "Branch: $branch"
+  echo -e "${COLOR_BOLD}Repo:${COLOR_RESET} ${COLOR_CYAN}$(basename "$(git rev-parse --show-toplevel)")${COLOR_RESET}"
+  echo -e "${COLOR_BOLD}Branch:${COLOR_RESET} ${COLOR_YELLOW}$branch${COLOR_RESET}"
   echo
 
   # Branch workflow: ensure we're on a feature branch
   if [[ "$branch" == "$default_branch" ]]; then
     # On default branch - must create a new branch
-    echo "You're on '$default_branch'. You need to create a feature branch."
+    echo -e "${COLOR_YELLOW}You're on '${COLOR_BOLD}$default_branch${COLOR_RESET}${COLOR_YELLOW}'. You need to create a feature branch.${COLOR_RESET}"
     echo
     
     local generated_name
@@ -250,10 +271,10 @@ EOF
     
     local choice new_branch
     if [[ -n "$generated_name" ]]; then
-      echo "Choose an option:"
-      echo "  1) Use auto-generated name: $generated_name"
-      echo "  2) Supply your own branch name"
-      echo "  3) Quit"
+      echo -e "${COLOR_BOLD}Choose an option:${COLOR_RESET}"
+      echo -e "  ${COLOR_GREEN}1)${COLOR_RESET} Use auto-generated name: ${COLOR_CYAN}$generated_name${COLOR_RESET}"
+      echo -e "  ${COLOR_GREEN}2)${COLOR_RESET} Supply your own branch name"
+      echo -e "  ${COLOR_RED}3)${COLOR_RESET} Quit"
       
       read -r -p "Select [1-3]: " choice
       
@@ -272,21 +293,21 @@ EOF
           new_branch="$raw"
           ;;
         3)
-          echo "Aborted."
+          echo -e "${COLOR_RED}Aborted.${COLOR_RESET}"
           return 1
           ;;
         *)
-          echo "Invalid selection. Aborting."
+          echo -e "${COLOR_RED}Invalid selection. Aborting.${COLOR_RESET}"
           return 1
           ;;
       esac
     else
-      echo "No OpenAI API key found. Please supply a branch name."
+      echo -e "${COLOR_YELLOW}No OpenAI API key found. Please supply a branch name.${COLOR_RESET}"
       local raw
       raw="$(_gp_prompt "New branch name (e.g. feat/login, fix/crash, chore/deps)" "")"
       raw="$(_gp_slugify_branch "$raw")"
       if [[ -z "$raw" ]]; then
-        echo "Branch name is empty. Aborting."
+        echo -e "${COLOR_RED}Branch name is empty. Aborting.${COLOR_RESET}"
         return 1
       fi
       new_branch="$raw"
@@ -294,43 +315,43 @@ EOF
     
     if git show-ref --verify --quiet "refs/heads/$new_branch"; then
       if _gp_confirm "Branch '$new_branch' exists locally. Checkout it?" "y"; then
-        git checkout "$new_branch"
+        _gp_run_git checkout "$new_branch"
       else
-        echo "Aborting."
+        echo -e "${COLOR_RED}Aborting.${COLOR_RESET}"
         return 1
       fi
     else
-      git checkout -b "$new_branch"
+      _gp_run_git checkout -b "$new_branch"
     fi
     branch="$new_branch"
-    echo "Now on branch: $branch"
+    echo -e "${COLOR_GREEN}Now on branch: ${COLOR_YELLOW}$branch${COLOR_RESET}"
     echo
   else
     # Not on default branch - ask if they want to go back to main
-    echo "You're on '$branch' (not the default branch)."
+    echo -e "${COLOR_YELLOW}You're on '${COLOR_BOLD}$branch${COLOR_RESET}${COLOR_YELLOW}' (not the default branch).${COLOR_RESET}"
     echo
-    echo "Choose an option:"
-    echo "  1) Continue working on '$branch'"
-    echo "  2) Go back to '$default_branch' and create a new branch"
-    echo "  3) Quit"
+    echo -e "${COLOR_BOLD}Choose an option:${COLOR_RESET}"
+    echo -e "  ${COLOR_GREEN}1)${COLOR_RESET} Continue working on '${COLOR_YELLOW}$branch${COLOR_RESET}'"
+    echo -e "  ${COLOR_GREEN}2)${COLOR_RESET} Go back to '${COLOR_YELLOW}$default_branch${COLOR_RESET}' and create a new branch"
+    echo -e "  ${COLOR_RED}3)${COLOR_RESET} Quit"
     
     local choice
     read -r -p "Select [1-3]: " choice
     
     case "$choice" in
       1)
-        echo "Continuing on '$branch'..."
+        echo -e "${COLOR_GREEN}Continuing on '${COLOR_YELLOW}$branch${COLOR_RESET}${COLOR_GREEN}'...${COLOR_RESET}"
         echo
         ;;
       2)
         # Check if there are uncommitted changes
         if _gp_has_any_changes; then
-          echo "You have uncommitted changes. Please commit or stash them first."
+          echo -e "${COLOR_RED}You have uncommitted changes. Please commit or stash them first.${COLOR_RESET}"
           return 1
         fi
         
-        git checkout "$default_branch"
-        echo "Switched to '$default_branch'."
+        _gp_run_git checkout "$default_branch"
+        echo -e "${COLOR_GREEN}Switched to '${COLOR_YELLOW}$default_branch${COLOR_RESET}${COLOR_GREEN}'.${COLOR_RESET}"
         echo
         
         # Now create a new branch
@@ -339,10 +360,10 @@ EOF
         
         local choice2 new_branch
         if [[ -n "$generated_name" ]]; then
-          echo "Choose an option:"
-          echo "  1) Use auto-generated name: $generated_name"
-          echo "  2) Supply your own branch name"
-          echo "  3) Quit"
+          echo -e "${COLOR_BOLD}Choose an option:${COLOR_RESET}"
+          echo -e "  ${COLOR_GREEN}1)${COLOR_RESET} Use auto-generated name: ${COLOR_CYAN}$generated_name${COLOR_RESET}"
+          echo -e "  ${COLOR_GREEN}2)${COLOR_RESET} Supply your own branch name"
+          echo -e "  ${COLOR_RED}3)${COLOR_RESET} Quit"
           
           read -r -p "Select [1-3]: " choice2
           
@@ -355,27 +376,27 @@ EOF
               raw="$(_gp_prompt "New branch name (e.g. feat/login, fix/crash, chore/deps)" "")"
               raw="$(_gp_slugify_branch "$raw")"
               if [[ -z "$raw" ]]; then
-                echo "Branch name is empty. Aborting."
+                echo -e "${COLOR_RED}Branch name is empty. Aborting.${COLOR_RESET}"
                 return 1
               fi
               new_branch="$raw"
               ;;
             3)
-              echo "Aborted."
+              echo -e "${COLOR_RED}Aborted.${COLOR_RESET}"
               return 1
               ;;
             *)
-              echo "Invalid selection. Aborting."
+              echo -e "${COLOR_RED}Invalid selection. Aborting.${COLOR_RESET}"
               return 1
               ;;
           esac
         else
-          echo "No OpenAI API key found. Please supply a branch name."
+          echo -e "${COLOR_YELLOW}No OpenAI API key found. Please supply a branch name.${COLOR_RESET}"
           local raw
           raw="$(_gp_prompt "New branch name (e.g. feat/login, fix/crash, chore/deps)" "")"
           raw="$(_gp_slugify_branch "$raw")"
           if [[ -z "$raw" ]]; then
-            echo "Branch name is empty. Aborting."
+            echo -e "${COLOR_RED}Branch name is empty. Aborting.${COLOR_RESET}"
             return 1
           fi
           new_branch="$raw"
@@ -383,24 +404,24 @@ EOF
         
         if git show-ref --verify --quiet "refs/heads/$new_branch"; then
           if _gp_confirm "Branch '$new_branch' exists locally. Checkout it?" "y"; then
-            git checkout "$new_branch"
+            _gp_run_git checkout "$new_branch"
           else
-            echo "Aborting."
+            echo -e "${COLOR_RED}Aborting.${COLOR_RESET}"
             return 1
           fi
         else
-          git checkout -b "$new_branch"
+          _gp_run_git checkout -b "$new_branch"
         fi
         branch="$new_branch"
-        echo "Now on branch: $branch"
+        echo -e "${COLOR_GREEN}Now on branch: ${COLOR_YELLOW}$branch${COLOR_RESET}"
         echo
         ;;
       3)
-        echo "Aborted."
+        echo -e "${COLOR_RED}Aborted.${COLOR_RESET}"
         return 1
         ;;
       *)
-        echo "Invalid selection. Aborting."
+        echo -e "${COLOR_RED}Invalid selection. Aborting.${COLOR_RESET}"
         return 1
         ;;
     esac
@@ -408,14 +429,14 @@ EOF
 
   # Stage
   if _gp_confirm "Stage all changes? (git add .)" "y"; then
-    git add .
+    _gp_run_git add .
   else
-    echo "Okay—stage changes manually, then re-run gitpush."
+    echo -e "${COLOR_YELLOW}Okay—stage changes manually, then re-run gitpush.${COLOR_RESET}"
     return 1
   fi
 
   if ! _gp_has_staged_changes; then
-    echo "No staged changes after 'git add .'. Nothing to commit."
+    echo -e "${COLOR_YELLOW}No staged changes after 'git add .'. Nothing to commit.${COLOR_RESET}"
     return 0
   fi
 
@@ -424,21 +445,21 @@ EOF
   suggested="$(_gp_generate_commit_message || true)"
   if [[ -n "$suggested" ]]; then
     echo
-    echo "Suggested commit message:"
-    echo "  $suggested"
+    echo -e "${COLOR_BOLD}Suggested commit message:${COLOR_RESET}"
+    echo -e "  ${COLOR_MAGENTA}$suggested${COLOR_RESET}"
   else
     echo
-    echo "No LLM commit message available (or none generated)."
+    echo -e "${COLOR_YELLOW}No LLM commit message available (or none generated).${COLOR_RESET}"
   fi
   echo
 
   while true; do
-    echo "Choose an option:"
-    echo "  1) Use suggested message"
-    echo "  2) Edit suggested message"
-    echo "  3) Re-generate suggested message"
-    echo "  4) Type my own message"
-    echo "  5) Abort"
+    echo -e "${COLOR_BOLD}Choose an option:${COLOR_RESET}"
+    echo -e "  ${COLOR_GREEN}1)${COLOR_RESET} Use suggested message"
+    echo -e "  ${COLOR_GREEN}2)${COLOR_RESET} Edit suggested message"
+    echo -e "  ${COLOR_GREEN}3)${COLOR_RESET} Re-generate suggested message"
+    echo -e "  ${COLOR_GREEN}4)${COLOR_RESET} Type my own message"
+    echo -e "  ${COLOR_RED}5)${COLOR_RESET} Abort"
     read -r -p "Select [1-5]: " choice
 
     case "$choice" in
@@ -447,7 +468,7 @@ EOF
           msg="$suggested"
           break
         else
-          echo "No suggested message. Choose another option."
+          echo -e "${COLOR_YELLOW}No suggested message. Choose another option.${COLOR_RESET}"
         fi
         ;;
       2)
@@ -455,56 +476,56 @@ EOF
           msg="$(_gp_prompt "Edit message" "$suggested")"
           break
         else
-          echo "No suggested message to edit."
+          echo -e "${COLOR_YELLOW}No suggested message to edit.${COLOR_RESET}"
         fi
         ;;
       3)
         suggested="$(_gp_generate_commit_message || true)"
         if [[ -n "$suggested" ]]; then
           echo
-          echo "New suggested message:"
-          echo "  $suggested"
+          echo -e "${COLOR_BOLD}New suggested message:${COLOR_RESET}"
+          echo -e "  ${COLOR_MAGENTA}$suggested${COLOR_RESET}"
           echo
         else
-          echo "Still no suggestion. (LLM not configured?)"
+          echo -e "${COLOR_YELLOW}Still no suggestion. (LLM not configured?)${COLOR_RESET}"
         fi
         ;;
       4)
         msg="$(_gp_prompt "Commit message" "")"
         if [[ -n "$msg" ]]; then break; fi
-        echo "Message can't be empty."
+        echo -e "${COLOR_RED}Message can't be empty.${COLOR_RESET}"
         ;;
       5)
-        echo "Aborted."
+        echo -e "${COLOR_RED}Aborted.${COLOR_RESET}"
         return 1
         ;;
       *)
-        echo "Invalid selection."
+        echo -e "${COLOR_YELLOW}Invalid selection.${COLOR_RESET}"
         ;;
     esac
   done
 
   # Commit
   echo
-  echo "About to commit with:"
-  echo "  $msg"
+  echo -e "${COLOR_BOLD}About to commit with:${COLOR_RESET}"
+  echo -e "  ${COLOR_MAGENTA}$msg${COLOR_RESET}"
   if ! _gp_confirm "Proceed with commit?" "y"; then
-    echo "Aborted."
+    echo -e "${COLOR_RED}Aborted.${COLOR_RESET}"
     return 1
   fi
 
-  git commit -m "$msg"
+  _gp_run_git commit -m "$msg"
 
   # Push (set upstream if needed)
   echo
   if git rev-parse --abbrev-ref --symbolic-full-name "@{u}" >/dev/null 2>&1; then
-    echo "Pushing to existing upstream..."
-    git push
+    echo -e "${COLOR_BOLD}Pushing to existing upstream...${COLOR_RESET}"
+    _gp_run_git push
   else
-    echo "No upstream set. Setting upstream to origin/$branch ..."
-    git push -u origin "$branch"
+    echo -e "${COLOR_BOLD}No upstream set. Setting upstream to ${COLOR_YELLOW}origin/$branch${COLOR_RESET}${COLOR_BOLD}...${COLOR_RESET}"
+    _gp_run_git push -u origin "$branch"
   fi
 
   echo
-  echo "Done"
+  echo -e "${COLOR_GREEN}${COLOR_BOLD}✓ Done${COLOR_RESET}"
 }

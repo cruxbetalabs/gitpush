@@ -1,2 +1,3 @@
 # gitpush
-Automated git push pipeline for an easier life.
+
+Automated git push pipeline in bash for an easier life.
