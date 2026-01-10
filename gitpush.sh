@@ -1,6 +1,9 @@
 gitpush() {
   set -euo pipefail
 
+  # ---------- config ----------
+  local DEFAULT_BRANCH="${GITPUSH_DEFAULT_BRANCH:-main}"
+
   # ---------- colors ----------
   local COLOR_RESET="\033[0m"
   local COLOR_BLUE="\033[34m"
@@ -32,10 +35,11 @@ gitpush() {
       echo "${ref#origin/}"
       return
     fi
-    # Fall back to main/master heuristics
+    # Fall back to configured default or local branches
+    if git show-ref --verify --quiet "refs/heads/$DEFAULT_BRANCH"; then echo "$DEFAULT_BRANCH"; return; fi
     if git show-ref --verify --quiet refs/heads/main; then echo "main"; return; fi
     if git show-ref --verify --quiet refs/heads/master; then echo "master"; return; fi
-    echo "main"
+    echo "$DEFAULT_BRANCH"
   }
 
   _gp_current_branch() {
@@ -117,7 +121,8 @@ gitpush() {
     fi
     
     local diff
-    diff="$(git diff --cached --minimal 2>/dev/null || git diff --minimal 2>/dev/null || true)"
+    # Try to get diff from any changes (staged or unstaged)
+    diff="$(git diff --minimal 2>/dev/null || git diff --cached --minimal 2>/dev/null || true)"
     
     if [[ -z "$diff" ]]; then
       return
